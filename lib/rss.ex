@@ -11,19 +11,24 @@ defmodule Bonfire.RSS do
 
   def get(feed_url, opts \\ []) do
     opts =
-      (opts ++ [headers: [{"Accept", "application/rss+xml, application/xml"}]])
+      (opts ++
+         [
+           headers: [{"Accept", "application/rss+xml, application/xml"}],
+           # a feed address is whatever a person typed, so it must not reach private addresses
+           plugins: [&Bonfire.Common.HTTP.SSRF.attach/1]
+         ])
       |> Keyword.merge(Application.get_env(:bonfire_rss, :req_options, []))
 
-    {:ok, response} =
-      Req.get(feed_url, opts)
-
-    case response do
-      %Req.Response{status: 200, body: body, headers: headers} ->
+    case Req.get(feed_url, opts) do
+      {:ok, %Req.Response{status: 200, body: body}} ->
         parse(body)
         |> debug("Parsed feed")
 
-      %Req.Response{status: status} ->
+      {:ok, %Req.Response{status: status}} ->
         {:error, "Failed to fetch feed. Status: #{status}"}
+
+      {:error, error} ->
+        error(error, "Failed to fetch feed")
     end
   end
 

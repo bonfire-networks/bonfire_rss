@@ -155,14 +155,18 @@ defmodule Bonfire.RSS.PubSubHubbub do
   """
   def discover(feed_url) do
     opts =
-      [headers: [{"Accept", "application/rss+xml, application/xml"}]]
+      [
+        headers: [{"Accept", "application/rss+xml, application/xml"}],
+        # a feed address is whatever a person typed, so it must not reach private addresses
+        plugins: [&Bonfire.Common.HTTP.SSRF.attach/1]
+      ]
       |> Keyword.merge(Application.get_env(:bonfire_rss, :req_options, []))
 
-    {:ok, response} =
-      Req.get(feed_url, opts)
+    case Req.get(feed_url, opts) do
+      {:error, error} ->
+        error(error, "Failed to fetch feed")
 
-    case response do
-      %Req.Response{status: 200, body: body, headers: headers} ->
+      {:ok, %Req.Response{status: 200, body: body, headers: headers}} ->
         # Try to extract hub and self URLs from headers first, then body
         case {extract_hub(headers, body), extract_self(headers, body)} do
           {nil, _} ->
@@ -176,7 +180,7 @@ defmodule Bonfire.RSS.PubSubHubbub do
             {:ok, %{hub: hub, self_link: self_link}}
         end
 
-      %Req.Response{status: status} ->
+      {:ok, %Req.Response{status: status}} ->
         {:error, "Failed to fetch feed. Status: #{status}"}
     end
   end
@@ -321,7 +325,12 @@ defmodule Bonfire.RSS.PubSubHubbub do
       |> maybe_add_auth(subscriber.credentials)
 
     opts =
-      [headers: headers, form: post_params]
+      [
+        headers: headers,
+        form: post_params,
+        # a hub address comes from the feed being subscribed to, so it must not reach private addresses
+        plugins: [&Bonfire.Common.HTTP.SSRF.attach/1]
+      ]
       |> Keyword.merge(Application.get_env(:bonfire_rss, :req_options, []))
 
     case Req.post(
